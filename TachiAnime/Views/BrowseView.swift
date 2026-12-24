@@ -45,22 +45,28 @@ private struct SourcesTabContent: View {
     @ObservedObject var vm: AppViewModel
     let onOpenExtensions: () -> Void
 
-    @State private var selectedLang: String = "all"
     @State private var filterText: String = ""
+    @State private var showLanguageSheet: Bool = false
 
-    private var visibleBySettings: [SourceBox] {
-        if vm.enabledLangs.isEmpty { return vm.activeSources }
-        return vm.activeSources.filter { vm.enabledLangs.contains($0.source.lang) }
-    }
+    private static let popularLangOrder = ["en", "ar", "fr", "it"]
 
     private var availableLangs: [LanguageMeta] {
-        let codes = Set(visibleBySettings.map { $0.source.lang })
-        return codes.map { LanguageCatalog.get($0) }.sorted { $0.sortOrder < $1.sortOrder }
+        var codes = Set(vm.activeSources.map { $0.source.lang })
+        // Always pin English, Arabic, French, Italian at the front of the filter
+        for pop in Self.popularLangOrder { codes.insert(pop) }
+        return codes.map { LanguageCatalog.get($0) }.sorted {
+            if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+            return $0.name < $1.name
+        }
+    }
+
+    private func countForLang(_ code: String) -> Int {
+        vm.activeSources.filter { $0.source.lang == code }.count
     }
 
     private var filtered: [SourceBox] {
-        visibleBySettings.filter { box in
-            let matchesLang = selectedLang == "all" || box.source.lang == selectedLang
+        vm.activeSources.filter { box in
+            let matchesLang = vm.enabledLangs.isEmpty || vm.enabledLangs.contains(box.source.lang)
             let matchesText = filterText.trimmingCharacters(in: .whitespaces).isEmpty
                 || box.source.name.localizedCaseInsensitiveContains(filterText)
                 || box.source.description.localizedCaseInsensitiveContains(filterText)
@@ -76,7 +82,10 @@ private struct SourcesTabContent: View {
         let dict = Dictionary(grouping: filtered, by: { $0.source.lang })
         return dict.map { (code, list) in
             (LanguageCatalog.get(code), list.sorted { $0.source.name < $1.source.name })
-        }.sorted { $0.0.sortOrder < $1.0.sortOrder }
+        }.sorted {
+            if $0.0.sortOrder != $1.0.sortOrder { return $0.0.sortOrder < $1.0.sortOrder }
+            return $0.0.name < $1.0.name
+        }
     }
 
     var body: some View {
@@ -87,11 +96,24 @@ private struct SourcesTabContent: View {
                         Text("Anime Sources")
                             .font(.title2.bold())
                             .foregroundColor(TachiTheme.textPrimary)
-                        Text("Separated by language")
-                            .font(.caption)
-                            .foregroundColor(TachiTheme.textMuted)
+                        Text(
+                            vm.enabledLangs.isEmpty
+                                ? "Showing all languages · Tap languages to filter"
+                                : "Filtered to \(vm.enabledLangs.count) language(s)"
+                        )
+                        .font(.caption)
+                        .foregroundColor(TachiTheme.textMuted)
                     }
                     Spacer()
+                    Button {
+                        showLanguageSheet = true
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                            .font(.title3)
+                            .foregroundColor(vm.enabledLangs.isEmpty ? TachiTheme.cyan : TachiTheme.amber)
+                    }
+                    .padding(.trailing, 4)
+
                     Button {
                         onOpenExtensions()
                     } label: {
@@ -114,39 +136,127 @@ private struct SourcesTabContent: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        langChip(title: "All (\(visibleBySettings.count))", active: selectedLang == "all") {
-                            selectedLang = "all"
+                        langChip(
+                            title: "All (\(vm.activeSources.count))",
+                            active: vm.enabledLangs.isEmpty
+                        ) {
+                            vm.clearLanguageFilters()
                         }
                         ForEach(availableLangs) { lang in
-                            let label = (lang.nativeName != lang.name && lang.code != "multi")
-                                ? "\(lang.name) · \(lang.nativeName)"
-                                : lang.name
-                            langChip(title: label, active: selectedLang == lang.code) {
-                                selectedLang = lang.code
+                            let cnt = countForLang(lang.code)
+                            let label = "\(lang.name) (\(cnt))"
+                            langChip(
+                                title: label,
+                                active: vm.enabledLangs.contains(lang.code)
+                            ) {
+                                vm.toggleLanguageFilter(lang.code)
                             }
                         }
                     }
                 }
 
-                if !pinned.isEmpty {
-                    sectionHeader(title: "Pinned Sources", subtitle: "", count: pinned.count)
-                    ForEach(pinned) { box in
-                        sourceRow(box)
+                if filtered.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "globe")
+                            .font(.largeTitle)
+                            .foregroundColor(TachiTheme.cyan)
+                        Text("No sources match selected languages")
+                            .font(.subheadline.bold())
+                            .foregroundColor(TachiTheme.textPrimary)
+                        Button("Show All Languages") {
+                            vm.clearLanguageFilters()
+                        }
+                        .buttonStyle(.bordered)
                     }
-                }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 36)
+                } else {
+                    if !pinned.isEmpty {
+                        sectionHeader(title: "Pinned Sources", subtitle: "", count: pinned.count)
+                        ForEach(pinned) { box in
+                            sourceRow(box)
+                        }
+                    }
 
-                ForEach(grouped, id: \.0.code) { (lang, items) in
-                    sectionHeader(
-                        title: lang.name,
-                        subtitle: (lang.nativeName != lang.name && lang.code != "multi") ? lang.nativeName : "",
-                        count: items.count
-                    )
-                    ForEach(items) { box in
-                        sourceRow(box)
+                    ForEach(grouped, id: \.0.code) { (lang, items) in
+                        sectionHeader(
+                            title: lang.name,
+                            subtitle: (lang.nativeName != lang.name && lang.code != "multi") ? lang.nativeName : "",
+                            count: items.count
+                        )
+                        ForEach(items) { box in
+                            sourceRow(box)
+                        }
                     }
                 }
             }
             .padding(16)
+        }
+        .sheet(isPresented: $showLanguageSheet) {
+            NavigationStack {
+                List {
+                    Section("Popular Languages") {
+                        ForEach(Self.popularLangOrder, id: \.self) { code in
+                            languageChecklistRow(LanguageCatalog.get(code))
+                        }
+                    }
+                    .listRowBackground(TachiTheme.card)
+
+                    let others = availableLangs.filter { !Self.popularLangOrder.contains($0.code) }
+                    if !others.isEmpty {
+                        Section("Other Languages") {
+                            ForEach(others) { lang in
+                                languageChecklistRow(lang)
+                            }
+                        }
+                        .listRowBackground(TachiTheme.card)
+                    }
+                }
+                .scrollContentBackground(.hidden)
+                .background(TachiTheme.bg)
+                .navigationTitle("Filter Source Languages")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        if !vm.enabledLangs.isEmpty {
+                            Button("Show All") { vm.clearLanguageFilters() }
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showLanguageSheet = false }
+                            .fontWeight(.bold)
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func languageChecklistRow(_ lang: LanguageMeta) -> some View {
+        let selected = vm.enabledLangs.contains(lang.code)
+        let cnt = countForLang(lang.code)
+        return Button {
+            vm.toggleLanguageFilter(lang.code)
+        } label: {
+            HStack(spacing: 10) {
+                LangPill(text: lang.badge)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(lang.name)
+                        .foregroundColor(TachiTheme.textPrimary)
+                        .font(.subheadline.weight(.semibold))
+                    if lang.nativeName != lang.name && lang.code != "multi" {
+                        Text(lang.nativeName)
+                            .foregroundColor(TachiTheme.textMuted)
+                            .font(.caption2)
+                    }
+                }
+                Spacer()
+                Text("\(cnt)")
+                    .font(.caption)
+                    .foregroundColor(TachiTheme.textMuted)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundColor(selected ? TachiTheme.cyan : TachiTheme.textMuted)
+            }
         }
     }
 
@@ -212,7 +322,9 @@ private struct SourcesTabContent: View {
                                 .foregroundColor(TachiTheme.textPrimary)
                                 .lineLimit(1)
                             LangPill(text: langMeta.badge)
-                            if src.isInstalledExtension {
+                            if src.runtime == .companionBridge {
+                                LangPill(text: "BRIDGE", color: Color(red: 168 / 255, green: 85 / 255, blue: 247 / 255))
+                            } else if src.isInstalledExtension {
                                 LangPill(text: "JS", color: TachiTheme.green)
                             } else {
                                 LangPill(text: "DEMO", color: TachiTheme.amber)
@@ -253,6 +365,7 @@ private struct SourcesTabContent: View {
 
 private struct ExtensionsTabContent: View {
     @ObservedObject var vm: AppViewModel
+    @State private var bridgeInput: String = ""
     @State private var repoInput: String = ""
     @State private var searchText: String = ""
     @State private var selectedLang: String = "all"
@@ -290,6 +403,67 @@ private struct ExtensionsTabContent: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
+                // Companion Bridge Server Card (connects to TachiAnime Android to use APK extensions on iOS)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Android Companion Bridge")
+                            .font(.headline)
+                            .foregroundColor(TachiTheme.textPrimary)
+                        Spacer()
+                        if vm.companionConnected {
+                            LangPill(text: "\(vm.companionSourceCount) LIVE", color: TachiTheme.green)
+                        }
+                    }
+
+                    Text("Connect to TachiAnime Android on your PC emulator or Android device to stream all installed .apk extensions right on your iPhone.")
+                        .font(.caption)
+                        .foregroundColor(TachiTheme.textMuted)
+
+                    HStack(spacing: 8) {
+                        TextField("http://192.168.x.x:8787", text: $bridgeInput)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .padding(10)
+                            .background(TachiTheme.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .foregroundColor(TachiTheme.textPrimary)
+
+                        Button(vm.companionConnected ? "Sync" : "Connect") {
+                            Task { await vm.connectCompanionServer(bridgeInput) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(red: 139 / 255, green: 92 / 255, blue: 246 / 255))
+                        .disabled(bridgeInput.trimmingCharacters(in: .whitespaces).isEmpty || vm.syncingCompanion)
+                    }
+
+                    if vm.syncingCompanion {
+                        ProgressView().tint(TachiTheme.cyan)
+                    }
+
+                    if vm.companionConnected {
+                        HStack {
+                            Text("Connected: \(vm.companionServerUrl)")
+                                .font(.caption2)
+                                .foregroundColor(TachiTheme.cyan)
+                                .lineLimit(1)
+                            Spacer()
+                            Button("Disconnect", role: .destructive) {
+                                vm.disconnectCompanionServer()
+                                bridgeInput = ""
+                            }
+                            .font(.caption2.bold())
+                        }
+                    }
+                }
+                .padding(14)
+                .background(TachiTheme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .onAppear {
+                    if bridgeInput.isEmpty && !vm.companionServerUrl.isEmpty {
+                        bridgeInput = vm.companionServerUrl
+                    }
+                }
+
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("JS Extension Repositories (\(vm.repos.count))")

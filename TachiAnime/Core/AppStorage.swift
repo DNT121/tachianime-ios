@@ -26,6 +26,7 @@ final class AppStorage {
         static let pinned = "tachianime.ios.pinned.v1"
         static let enabledLangs = "tachianime.ios.langs.v1"
         static let showDemo = "tachianime.ios.showdemo.v1"
+        static let companionUrl = "tachianime.ios.companion_url.v1"
     }
 
     private init() {}
@@ -50,6 +51,9 @@ final class AppStorage {
 
     func loadShowDemo() -> Bool { defaults.bool(forKey: Key.showDemo) }
     func saveShowDemo(_ v: Bool) { defaults.set(v, forKey: Key.showDemo) }
+
+    func loadCompanionServerUrl() -> String { defaults.string(forKey: Key.companionUrl) ?? "" }
+    func saveCompanionServerUrl(_ v: String) { defaults.set(v, forKey: Key.companionUrl) }
 
     func exportBackupJSON() throws -> String {
         let backup = TachiAnimeBackup(

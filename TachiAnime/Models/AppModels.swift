@@ -3,17 +3,19 @@ import Foundation
 enum ExtensionRuntime: String, Codable, Hashable {
     case tachianimeJS = "tachianime-js"
     case mangayomiJS = "mangayomi-js"
+    case companionBridge = "bridge"
     case mangayomiDart = "mangayomi-dart"
     case aniyomiApk = "aniyomi-apk"
 
     var isRunnableOnIOS: Bool {
-        self == .tachianimeJS || self == .mangayomiJS
+        self == .tachianimeJS || self == .mangayomiJS || self == .companionBridge
     }
 
     var badgeLabel: String {
         switch self {
         case .tachianimeJS: return "JS"
         case .mangayomiJS: return "MANGAYOMI JS"
+        case .companionBridge: return "BRIDGE"
         case .mangayomiDart: return "DART ONLY"
         case .aniyomiApk: return "APK ONLY"
         }
@@ -50,15 +52,15 @@ struct LanguageMeta: Hashable, Identifiable {
 
 enum LanguageCatalog {
     static let allKnown: [LanguageMeta] = [
-        LanguageMeta(code: "multi", name: "Multi-Language", nativeName: "All", badge: "MULTI", sortOrder: 0),
-        LanguageMeta(code: "en", name: "English", nativeName: "English", badge: "EN", sortOrder: 1),
-        LanguageMeta(code: "ja", name: "Japanese", nativeName: "日本語", badge: "JA", sortOrder: 2),
-        LanguageMeta(code: "fr", name: "French", nativeName: "Français", badge: "FR", sortOrder: 3),
-        LanguageMeta(code: "es", name: "Spanish", nativeName: "Español", badge: "ES", sortOrder: 4),
-        LanguageMeta(code: "ar", name: "Arabic", nativeName: "العربية", badge: "AR", sortOrder: 5),
-        LanguageMeta(code: "de", name: "German", nativeName: "Deutsch", badge: "DE", sortOrder: 6),
-        LanguageMeta(code: "pt", name: "Portuguese", nativeName: "Português", badge: "PT", sortOrder: 7),
-        LanguageMeta(code: "it", name: "Italian", nativeName: "Italiano", badge: "IT", sortOrder: 8),
+        LanguageMeta(code: "en", name: "English", nativeName: "English", badge: "EN", sortOrder: 0),
+        LanguageMeta(code: "ar", name: "Arabic", nativeName: "العربية", badge: "AR", sortOrder: 1),
+        LanguageMeta(code: "fr", name: "French", nativeName: "Français", badge: "FR", sortOrder: 2),
+        LanguageMeta(code: "it", name: "Italian", nativeName: "Italiano", badge: "IT", sortOrder: 3),
+        LanguageMeta(code: "multi", name: "Multi-Language", nativeName: "All", badge: "MULTI", sortOrder: 4),
+        LanguageMeta(code: "ja", name: "Japanese", nativeName: "日本語", badge: "JA", sortOrder: 5),
+        LanguageMeta(code: "es", name: "Spanish", nativeName: "Español", badge: "ES", sortOrder: 6),
+        LanguageMeta(code: "de", name: "German", nativeName: "Deutsch", badge: "DE", sortOrder: 7),
+        LanguageMeta(code: "pt", name: "Portuguese", nativeName: "Português", badge: "PT", sortOrder: 8),
         LanguageMeta(code: "ko", name: "Korean", nativeName: "한국어", badge: "KO", sortOrder: 9),
         LanguageMeta(code: "zh", name: "Chinese", nativeName: "中文", badge: "ZH", sortOrder: 10),
         LanguageMeta(code: "ru", name: "Russian", nativeName: "Русский", badge: "RU", sortOrder: 11),

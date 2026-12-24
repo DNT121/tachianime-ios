@@ -17,14 +17,23 @@ final class AppViewModel: ObservableObject {
     @Published var enabledLangs: Set<String> = []
     @Published var showDemoSources: Bool = false
 
+    @Published var companionServerUrl: String = ""
+    @Published var companionConnected: Bool = false
+    @Published var companionSourceCount: Int = 0
+    @Published var syncingCompanion: Bool = false
+
     @Published var syncingRepos: Bool = false
     @Published var installingId: String? = nil
     @Published var toastMessage: String? = nil
 
     private var jsSourceInstances: [String: JSAnimeSource] = [:]
+    private var remoteBridgeSources: [RemoteBridgeSource] = []
 
     init() {
         reloadAllFromStorage()
+        if !companionServerUrl.isEmpty {
+            Task { await connectCompanionServer(companionServerUrl, silent: true) }
+        }
         if !repos.isEmpty {
             Task { await refreshAllRepos() }
         }
@@ -38,6 +47,7 @@ final class AppViewModel: ObservableObject {
         pinnedIds = storage.loadPinned()
         enabledLangs = storage.loadEnabledLangs()
         showDemoSources = storage.loadShowDemo()
+        companionServerUrl = storage.loadCompanionServerUrl()
         rebuildSourceList()
     }
 
@@ -64,11 +74,58 @@ final class AppViewModel: ObservableObject {
             loadedJS.append(SourceBox(source: instance))
         }
 
-        if loadedJS.isEmpty || showDemoSources {
-            activeSources = loadedJS + builtInSources.map { SourceBox(source: $0) }
+        let bridgeBoxes = remoteBridgeSources.map { SourceBox(source: $0) }
+        let combinedReal = bridgeBoxes + loadedJS
+
+        if combinedReal.isEmpty || showDemoSources {
+            activeSources = combinedReal + builtInSources.map { SourceBox(source: $0) }
         } else {
-            activeSources = loadedJS
+            activeSources = combinedReal
         }
+    }
+
+    func connectCompanionServer(_ rawUrl: String, silent: Bool = false) async {
+        let normalized = CompanionBridgeClient.shared.normalizeBaseUrl(rawUrl)
+        companionServerUrl = normalized
+        storage.saveCompanionServerUrl(normalized)
+
+        guard !normalized.isEmpty else {
+            remoteBridgeSources = []
+            companionConnected = false
+            companionSourceCount = 0
+            rebuildSourceList()
+            if !silent { showToast("Companion server disconnected") }
+            return
+        }
+
+        syncingCompanion = true
+        defer { syncingCompanion = false }
+        do {
+            let remote = try await CompanionBridgeClient.shared.fetchSources(serverUrl: normalized)
+            remoteBridgeSources = remote
+            companionConnected = true
+            companionSourceCount = remote.count
+            rebuildSourceList()
+            if !silent {
+                showToast("Connected! Loaded \(remote.count) sources from Android Bridge")
+            }
+        } catch {
+            companionConnected = false
+            companionSourceCount = 0
+            if !silent {
+                showToast("Bridge error: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func disconnectCompanionServer() {
+        companionServerUrl = ""
+        storage.saveCompanionServerUrl("")
+        remoteBridgeSources = []
+        companionConnected = false
+        companionSourceCount = 0
+        rebuildSourceList()
+        showToast("Companion server disconnected")
     }
 
     func findSource(byId id: String) -> SourceBox? {

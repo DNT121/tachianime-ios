@@ -293,6 +293,7 @@ struct HistoryTabView: View {
 
 struct SettingsTabView: View {
     @ObservedObject var vm: AppViewModel
+    @State private var bridgeUrlDraft: String = ""
     @State private var backupSheetText: String = ""
     @State private var showBackupSheet: Bool = false
     @State private var isImportMode: Bool = false
@@ -324,6 +325,36 @@ struct SettingsTabView: View {
                     }
                 }
                 .listRowBackground(TachiTheme.card)
+
+                Section("Android Companion Bridge") {
+                    TextField("http://192.168.x.x:8787", text: $bridgeUrlDraft)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    HStack {
+                        Button(vm.companionConnected ? "Reconnect & Sync" : "Connect Bridge") {
+                            Task { await vm.connectCompanionServer(bridgeUrlDraft) }
+                        }
+                        .foregroundColor(TachiTheme.cyan)
+                        Spacer()
+                        if vm.companionConnected {
+                            Text("\(vm.companionSourceCount) sources")
+                                .font(.caption)
+                                .foregroundColor(TachiTheme.green)
+                        }
+                    }
+                    if vm.companionConnected {
+                        Button("Disconnect Bridge", role: .destructive) {
+                            vm.disconnectCompanionServer()
+                            bridgeUrlDraft = ""
+                        }
+                    }
+                }
+                .listRowBackground(TachiTheme.card)
+                .onAppear {
+                    if bridgeUrlDraft.isEmpty {
+                        bridgeUrlDraft = vm.companionServerUrl
+                    }
+                }
 
                 Section("Sources & Runtime") {
                     Toggle(isOn: Binding(
