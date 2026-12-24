@@ -1,0 +1,47 @@
+name: Build iOS Unsigned IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned Release app for iOS
+        run: |
+          xcodebuild \
+            -project TachiAnime.xcodeproj \
+            -scheme TachiAnime \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package Payload into unsigned .ipa
+        run: |
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-iphoneos/TachiAnime.app dist/Payload/
+          cd dist
+          zip -r ../TachiAnime-unsigned.ipa Payload
+
+      - name: Upload TachiAnime-unsigned.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TachiAnime-iOS-IPA
+          path: TachiAnime-unsigned.ipa
+          retention-days: 30
