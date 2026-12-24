@@ -172,13 +172,18 @@ final class RemoteBridgeSource: UnifiedAnimeSource {
                 guard let u = sub["url"] as? String, !u.isEmpty else { return nil }
                 return SubtitleItem(url: u, lang: (sub["lang"] as? String) ?? "Sub")
             }
+            let audios = (obj["audioTracks"] as? [[String: Any]] ?? []).compactMap { aud -> AudioTrackItem? in
+                guard let u = aud["url"] as? String, !u.isEmpty else { return nil }
+                return AudioTrackItem(url: u, lang: (aud["lang"] as? String) ?? "Audio")
+            }
             return VideoStream(
                 url: url,
                 quality: (obj["quality"] as? String) ?? "Stream \(idx + 1)",
                 server: (obj["server"] as? String) ?? "Server \(idx + 1)",
                 isHls: (obj["isHls"] as? Bool) ?? url.lowercased().contains(".m3u8"),
                 headers: headers,
-                subtitles: subs
+                subtitles: subs,
+                audioTracks: audios
             )
         }
     }

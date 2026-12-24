@@ -183,6 +183,12 @@ struct SubtitleItem: Hashable, Identifiable {
     let lang: String
 }
 
+struct AudioTrackItem: Hashable, Identifiable {
+    var id: String { "\(lang)-\(url)" }
+    let url: String
+    let lang: String
+}
+
 struct VideoStream: Identifiable, Hashable {
     var id: String { "\(server)-\(quality)-\(url)" }
     let url: String
@@ -191,6 +197,7 @@ struct VideoStream: Identifiable, Hashable {
     let isHls: Bool
     var headers: [String: String] = [:]
     var subtitles: [SubtitleItem] = []
+    var audioTracks: [AudioTrackItem] = []
 }
 
 struct PagedAnimeResult {

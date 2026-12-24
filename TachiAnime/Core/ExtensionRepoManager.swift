@@ -24,7 +24,17 @@ final class ExtensionRepoManager {
         return url.host ?? "Extension Repo"
     }
 
-    func fetchRepo(url repoUrl: String) async throws -> (StoredRepo, [RepoExtensionItem]) {
+    func normalizeGitHubUrl(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let range = trimmed.range(of: "https://github.com/"), trimmed.contains("/blob/") {
+            let after = trimmed[range.upperBound...]
+            return "https://raw.githubusercontent.com/" + after.replacingOccurrences(of: "/blob/", with: "/")
+        }
+        return trimmed
+    }
+
+    func fetchRepo(url rawRepoUrl: String) async throws -> (StoredRepo, [RepoExtensionItem]) {
+        let repoUrl = normalizeGitHubUrl(rawRepoUrl)
         let res = try await NetworkClient.shared.fetchAsync(
             url: repoUrl,
             headers: ["Accept": "application/json"]

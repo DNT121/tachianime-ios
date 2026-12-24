@@ -246,9 +246,9 @@ final class JSAnimeSource: UnifiedAnimeSource {
         let raw = try await invokeAsyncJSON(method: "getVideoSources", args: [episodeId, animeId])
         guard let dict = raw as? [String: Any] else { return [] }
         let sourcesArr = dict["sources"] as? [[String: Any]] ?? []
-        let subsArr = dict["subtitles"] as? [[String: Any]] ?? []
-        let subtitles = subsArr.compactMap { s -> SubtitleItem? in
-            guard let url = s["url"] as? String, !url.isEmpty else { return nil }
+        let globalSubsArr = dict["subtitles"] as? [[String: Any]] ?? []
+        let globalSubs = globalSubsArr.compactMap { s -> SubtitleItem? in
+            guard let url = (s["url"] as? String) ?? (s["file"] as? String), !url.isEmpty else { return nil }
             return SubtitleItem(url: url, lang: (s["label"] as? String) ?? (s["lang"] as? String) ?? "Sub")
         }
 
@@ -260,13 +260,22 @@ final class JSAnimeSource: UnifiedAnimeSource {
             if let h = src["headers"] as? [String: Any] {
                 for (k, v) in h { headers[k] = String(describing: v) }
             }
+            let perTrackSubs = (src["subtitles"] as? [[String: Any]] ?? []).compactMap { s -> SubtitleItem? in
+                guard let u = (s["url"] as? String) ?? (s["file"] as? String), !u.isEmpty else { return nil }
+                return SubtitleItem(url: u, lang: (s["label"] as? String) ?? (s["lang"] as? String) ?? "Sub")
+            }
+            let perTrackAudios = (src["audios"] as? [[String: Any]] ?? []).compactMap { a -> AudioTrackItem? in
+                guard let u = (a["url"] as? String) ?? (a["file"] as? String), !u.isEmpty else { return nil }
+                return AudioTrackItem(url: u, lang: (a["label"] as? String) ?? (a["lang"] as? String) ?? "Audio")
+            }
             return VideoStream(
                 url: url,
                 quality: (src["quality"] as? String) ?? (isHls ? "Auto (HLS)" : "MP4"),
                 server: (src["server"] as? String) ?? "Server \(idx + 1)",
                 isHls: isHls,
                 headers: headers,
-                subtitles: subtitles
+                subtitles: perTrackSubs.isEmpty ? globalSubs : perTrackSubs,
+                audioTracks: perTrackAudios
             )
         }
     }
@@ -296,6 +305,41 @@ final class JSAnimeSource: UnifiedAnimeSource {
     private static let runtimeBootstrapJS = """
     var globalThis = this;
     var console = { log: function(){}, warn: function(){}, error: function(){} };
+
+    // Standard Mangayomi String.prototype helpers
+    if (!String.prototype.substringBefore) {
+        String.prototype.substringBefore = function(delim) {
+            var i = this.indexOf(delim);
+            return i === -1 ? String(this) : this.slice(0, i);
+        };
+    }
+    if (!String.prototype.substringAfter) {
+        String.prototype.substringAfter = function(delim) {
+            var i = this.indexOf(delim);
+            return i === -1 ? String(this) : this.slice(i + delim.length);
+        };
+    }
+    if (!String.prototype.substringBeforeLast) {
+        String.prototype.substringBeforeLast = function(delim) {
+            var i = this.lastIndexOf(delim);
+            return i === -1 ? String(this) : this.slice(0, i);
+        };
+    }
+    if (!String.prototype.substringAfterLast) {
+        String.prototype.substringAfterLast = function(delim) {
+            var i = this.lastIndexOf(delim);
+            return i === -1 ? String(this) : this.slice(i + delim.length);
+        };
+    }
+    if (!String.prototype.substringBetween) {
+        String.prototype.substringBetween = function(left, right) {
+            var start = this.indexOf(left);
+            if (start === -1) return '';
+            start += left.length;
+            var end = this.indexOf(right, start);
+            return end === -1 ? '' : this.slice(start, end);
+        };
+    }
 
     function __fetchResponse(url, init) {
         init = init || {};
@@ -496,7 +540,29 @@ final class JSAnimeSource: UnifiedAnimeSource {
     Client.prototype.delete = function(url, headers, body) { return fetch(url, { method: 'DELETE', headers: headers || {}, body: body }); };
 
     function SharedPreferences() {}
-    SharedPreferences.prototype.get = function(k) { return __nativePrefGet(String(k)); };
+    SharedPreferences.prototype.get = function(k) {
+        var saved = __nativePrefGet(String(k));
+        if (saved !== '') return saved;
+        try {
+            var inst = globalThis.__rawMangayomiInstance;
+            if (inst && typeof inst.getSourcePreferences === 'function') {
+                var prefs = inst.getSourcePreferences() || [];
+                for (var i = 0; i < prefs.length; i++) {
+                    var p = prefs[i];
+                    if (p && p.key === k) {
+                        if (p.editTextPreference && p.editTextPreference.value !== undefined) return p.editTextPreference.value;
+                        if (p.listPreference && Array.isArray(p.listPreference.entryValues)) {
+                            var idx = p.listPreference.valueIndex || 0;
+                            return p.listPreference.entryValues[idx] || '';
+                        }
+                        if (p.switchPreferenceCompat && p.switchPreferenceCompat.value !== undefined) return p.switchPreferenceCompat.value;
+                        if (p.multiSelectListPreference && Array.isArray(p.multiSelectListPreference.values)) return p.multiSelectListPreference.values;
+                    }
+                }
+            }
+        } catch (_) {}
+        return '';
+    };
     SharedPreferences.prototype.set = function(k, v) { __nativePrefSet(String(k), String(v)); };
 
     function MProvider() {
@@ -505,6 +571,8 @@ final class JSAnimeSource: UnifiedAnimeSource {
     Object.defineProperty(MProvider.prototype, 'baseUrl', { get: function() { return (this.source && this.source.baseUrl) || ''; } });
     MProvider.prototype.getHeaders = function() { return {}; };
     MProvider.prototype.getSupportsLatest = function() { return true; };
+    MProvider.prototype.getSourcePreferences = function() { return []; };
+    MProvider.prototype.getFilterList = function() { return []; };
 
     function unpackJs(packed) {
         var match = String(packed || '').match(/eval\\(function\\(p,a,c,k,e,[dr]\\)\\{[\\s\\S]*?\\}\\('([\\s\\S]*?)',\\s*(\\d+),\\s*(\\d+),\\s*'([\\s\\S]*?)'\\.split\\('\\|'\\)/);
@@ -551,6 +619,7 @@ final class JSAnimeSource: UnifiedAnimeSource {
     }
 
     function __wrapMangayomi(inst) {
+        globalThis.__rawMangayomiInstance = inst;
         return {
             getPopular: function(page) {
                 return Promise.resolve(inst.getPopular(page || 1)).then(__mapMangayomiList);
@@ -592,23 +661,37 @@ final class JSAnimeSource: UnifiedAnimeSource {
                         var url = String(v.url || v.originalUrl || '');
                         if (!url) continue;
                         var isHls = url.toLowerCase().indexOf('.m3u8') !== -1;
+                        var trackSubs = [];
+                        var rawSubs = v.subtitles || v.subtitleTracks || [];
+                        if (Array.isArray(rawSubs)) {
+                            for (var s = 0; s < rawSubs.length; s++) {
+                                var subUrl = rawSubs[s].file || rawSubs[s].url;
+                                if (subUrl) {
+                                    var subObj = { url: String(subUrl), label: String(rawSubs[s].label || rawSubs[s].lang || 'Sub') };
+                                    trackSubs.push(subObj);
+                                    subtitles.push(subObj);
+                                }
+                            }
+                        }
+                        var trackAudios = [];
+                        var rawAudios = v.audios || v.audioTracks || [];
+                        if (Array.isArray(rawAudios)) {
+                            for (var a = 0; a < rawAudios.length; a++) {
+                                var audUrl = rawAudios[a].file || rawAudios[a].url;
+                                if (audUrl) {
+                                    trackAudios.push({ url: String(audUrl), label: String(rawAudios[a].label || rawAudios[a].lang || 'Audio') });
+                                }
+                            }
+                        }
                         sources.push({
                             url: url,
                             quality: String(v.quality || (isHls ? 'Auto (HLS)' : 'MP4')),
                             format: isHls ? 'hls' : 'mp4',
                             server: String(v.quality || ('Server ' + (i + 1))),
-                            headers: v.headers || {}
+                            headers: v.headers || {},
+                            subtitles: trackSubs,
+                            audios: trackAudios
                         });
-                        if (Array.isArray(v.subtitles)) {
-                            for (var s = 0; s < v.subtitles.length; s++) {
-                                if (v.subtitles[s].file) {
-                                    subtitles.push({
-                                        url: String(v.subtitles[s].file),
-                                        label: String(v.subtitles[s].label || 'Sub')
-                                    });
-                                }
-                            }
-                        }
                     }
                     return { sources: sources, subtitles: subtitles };
                 });
